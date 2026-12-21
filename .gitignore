@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Local configuration (copy from .env.example)
+.env
+.env.local
+.env.*.local
+
+# Downloaded library content (keep the folder itself, ignore contents)
+library/*
+!library/.gitkeep
+
+# Logs & misc
+*.log
+coverage/
+.DS_Store

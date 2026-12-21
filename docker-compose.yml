@@ -1,0 +1,73 @@
+name: audiobook-harvester
+
+# Shared base for app & worker: same image, different entrypoint.
+x-app-base: &app-base
+  build: .
+  image: audiobook-harvester:latest
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  volumes:
+    # Host folder mounted as /library inside containers.
+    - ${LIBRARY_HOST_DIR:-./library}:/library
+  environment:
+    NODE_ENV: production
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    APP_HOST: 0.0.0.0
+    APP_PORT: "3000"
+    # Built from the POSTGRES_* values below (host is the compose service name).
+    DATABASE_URL: postgres://${POSTGRES_USER:-audiobook}:${POSTGRES_PASSWORD:-audiobook}@postgres:5432/${POSTGRES_DB:-audiobook_harvester}
+    LIBRARY_ROOT: /library
+    USER_AGENT: "${USER_AGENT:-audiobook-harvester/0.1.0}"
+
+    # --- Sources ---
+    LIBRIVOX_ENABLED: ${LIBRIVOX_ENABLED:-true}
+    LIBRIVOX_BASE_URL: ${LIBRIVOX_BASE_URL:-https://librivox.org/api/feed/audiobooks}
+    LIBRIVOX_MIN_REQUEST_INTERVAL_MS: ${LIBRIVOX_MIN_REQUEST_INTERVAL_MS:-1500}
+    IA_ENABLED: ${IA_ENABLED:-true}
+    IA_BASE_URL: ${IA_BASE_URL:-https://archive.org}
+    IA_MIN_REQUEST_INTERVAL_MS: ${IA_MIN_REQUEST_INTERVAL_MS:-1500}
+
+    # --- Worker / downloads ---
+    DOWNLOAD_CONCURRENCY: ${DOWNLOAD_CONCURRENCY:-2}
+    DOWNLOAD_MAX_RETRIES: ${DOWNLOAD_MAX_RETRIES:-5}
+    DOWNLOAD_TIMEOUT_MS: ${DOWNLOAD_TIMEOUT_MS:-60000}
+    SYNC_DEFAULT_LIMIT: ${SYNC_DEFAULT_LIMIT:-50}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audiobook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-audiobook}
+      POSTGRES_DB: ${POSTGRES_DB:-audiobook_harvester}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    <<: *app-base
+    command: ["node", "dist/server.js"]
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  worker:
+    <<: *app-base
+    command: ["node", "dist/worker.js"]
+
+volumes:
+  pgdata:
